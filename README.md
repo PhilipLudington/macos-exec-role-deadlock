@@ -22,6 +22,8 @@ seen in normal use. That is one full run, so how often it reproduces is not know
 An earlier version (339,696 launches, 100 switches to Background, 16 workers, few other processes) ran for 10
 minutes without a stuck launch. This version launches programs several times faster and adds the idle processes.
 
+Reported to Apple on 2026-12-29 as **FB26163625**.
+
 ## What was seen in normal use
 
 Mac mini (M5 Pro, 64 GB), macOS 27.2.1 (26B131), Darwin 27.2.0, xnu-13432.41.4~25, kernel UUID
