@@ -1,17 +1,12 @@
 #!/bin/bash
-# Builds build/ExecLauncher.app and build/FullScreenGame.app. Does not run them.
+# Builds build/spinner and build/FullScreenGame.app. Does not run them.
 set -euo pipefail
 cd "$(dirname "$0")"
 rm -rf build
-for name in ExecLauncher FullScreenGame; do
-  app=build/$name.app
-  mkdir -p "$app/Contents/MacOS"
-  sed "s/@NAME@/$name/g" Info.plist.in > "$app/Contents/Info.plist"
-  if [ $name = FullScreenGame ]; then
-    plutil -insert LSApplicationCategoryType -string public.app-category.action-games "$app/Contents/Info.plist"
-    plutil -insert LSSupportsGameMode -bool YES "$app/Contents/Info.plist"
-  fi
-  xcrun clang -fobjc-arc -Wall -Wextra -Wno-unused-parameter -Werror -O2 -framework Cocoa main.m -o "$app/Contents/MacOS/$name"
-  codesign --force --sign - "$app"
-done
-echo "built build/ExecLauncher.app and build/FullScreenGame.app"
+app=build/FullScreenGame.app
+mkdir -p "$app/Contents/MacOS"
+cp Info.plist "$app/Contents/Info.plist"
+xcrun clang -fobjc-arc -Wall -Wextra -Wno-unused-parameter -Werror -O2 -framework Cocoa game.m -o "$app/Contents/MacOS/FullScreenGame"
+codesign --force --sign - "$app" 2>/dev/null
+xcrun clang -Wall -Wextra -Werror -Wno-unused-result -O2 spinner.c -o build/spinner
+echo "built build/spinner and build/FullScreenGame.app"

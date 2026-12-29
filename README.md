@@ -7,7 +7,9 @@ watchdog restarts it (`userspace watchdog timeout: no successful checkins from W
 > close every other app first, or use a spare Mac.
 
 **Status: the freeze happened twice in normal use. This test program has not reproduced it yet.**
-The launcher half has been run on its own. The full-screen half has only been compiled.
+A first version (339,696 launches, 100 switches to Background, 16 workers, few other processes) ran for
+10 minutes on 2026-12-28 without a stuck launch. The version here launches programs several times faster
+and adds 300 idle processes. Its launcher has been run without the game; the full test has not been run.
 
 ## What was seen
 
@@ -36,40 +38,55 @@ The exec'ing thread's kernel frames are the same in both reports (offsets from t
 
 `runningboardd`'s stack shares the frames from 819648 to 971076.
 
-## Suspected cause
+## Cause
 
-This is inferred from public source (xnu-12377.121.6, older than the affected kernel). Only `proc_find`
-is confirmed by a symbol in the shipped kernel.
+The affected kernel ships without most symbols. The chain below was found by matching the return
+addresses above, and the calls just before them, in `kernel.release.t6050` against public source
+(xnu-12377.121.6, which is older). `proc_find` is confirmed by its symbol. The other names are inferred.
 
-1. `execve()` marks the process `P_REF_IN_EXEC`. `proc_find()` on it now waits for the exec to finish.
-2. Near the end of the exec, `proc_inherit_task_role(new_task, old_task)` copies the role to the new task.
-3. If the role has just become Background, that is a policy change that includes sockets, so
-   `task_policy_update_complete_unlocked()` calls `proc_apply_task_networkbg(task_pid(task))`.
-4. That calls `proc_find(pid)` on the process doing the exec, which waits for itself.
+| Frame | Function |
+|---|---|
+| 6664264 | `execve` code, calling `ipc_importance_exec_switch_task(old_task, new_task)` |
+| 174152 | `ipc_importance_exec_switch_task`, with `ipc_importance_inherit_from_task` inlined |
+| 167264 | importance hold and propagation |
+| 168516 | `ipc_importance_task_process_updates` |
+| 971076 | `task_policy_update_complete_unlocked` |
+| 6821888 | `proc_apply_task_networkbg` |
+| 6743720 | `proc_find`, waiting for the exec to finish |
 
-After that, everything that looks the process up or walks the process list blocks too.
+1. `execve()` marks the process as in exec, so `proc_find()` on it waits until the exec finishes.
+2. During the exec, the old task passes its importance to the new task, which triggers a policy update.
+3. If the app's role became Background since the new task was created, that update also changes the
+   background state of sockets, so it calls `proc_apply_task_networkbg()` with the task's own pid.
+4. That calls `proc_find()` on the process doing the exec. It waits for itself, forever.
+
+`runningboardd` reaches the same function (return address 347628, in the coalition code) while changing
+the role of the app's processes, and then blocks on the stuck one. So does everything that looks the
+process up or walks the process list.
+
+The old task has to still be passing on importance while the role change is already under way, so the
+window is short. It is probably longer when the app has many processes, which is why the test adds idle ones.
 
 A full-screen game matters because macOS then sets the other apps' role to Background.
-Simply hiding an app did not change its role to Background in a 10-second check.
+Hiding an app did not do that in a 10-second check.
+
+An earlier version of this page blamed `proc_inherit_task_role()`. That was wrong.
 
 ## The test
 
-- `ExecLauncher.app` runs `fork` + `execve("/usr/bin/true")` nonstop, standing in for a busy Terminal.
-  It detects a stuck exec by a close-on-exec pipe that has not closed after 10 seconds.
+- `spinner` runs under Terminal. Half its workers replace themselves with `execve()` again and again, half
+  `fork` and exec `/usr/bin/true`. A worker that makes no progress for 10 seconds is reported as stuck.
 - `FullScreenGame.app` declares itself a game and enters or leaves full screen every 3 seconds.
 
 ```
 ./build.sh              # needs Xcode or its command line tools
-./run.sh --check        # 20 s, no launches of its own: does ExecLauncher's role become Background?
-./run.sh --freeze-ok    # the real test, up to 10 minutes: CAN FREEZE THE MAC
+./run.sh --check        # about 25 s, no launcher: does Terminal's role become Background?
+./run.sh --freeze-ok    # the real test, 10 minutes: CAN FREEZE THE MAC
 ```
 
-If `--check` prints no `Background` line, macOS did not treat the window as a full-screen game, and the
-real test cannot trigger the bug. A real full-screen game can then stand in for `FullScreenGame.app`.
-
-Results go to `~/Library/Logs/ExecRoleDeadlock.log`, flushed to disk line by line. A line starting
-`STUCK:` (after the time) means it reproduced. Restart the Mac then, even if it still seems to work.
-The two apps can also be stopped early with `pkill ExecLauncher; pkill FullScreenGame`.
+Results go to `~/Library/Logs/ExecRoleDeadlock.log`, flushed to disk line by line. A `STUCK:` line means it
+reproduced. Restart the Mac then, even if it still seems to work.
+To stop early: press Control-C in Terminal, then run `pkill FullScreenGame`.
 
 ## License
 
