@@ -6,12 +6,23 @@ watchdog restarts it (`userspace watchdog timeout: no successful checkins from W
 > **Warning:** the real test is meant to freeze your Mac and force a restart. Save everything and
 > close every other app first, or use a spare Mac.
 
-**Status: the freeze happened twice in normal use. This test program has not reproduced it yet.**
-A first version (339,696 launches, 100 switches to Background, 16 workers, few other processes) ran for
-10 minutes on 2026-12-28 without a stuck launch. The version here launches programs several times faster
-and adds 300 idle processes. Its launcher has been run without the game; the full test has not been run.
+**Status: reproduced on 2026-12-28 with this test**, on the Mac described below. The first full run of this
+version got a stuck launch about 10 seconds in, at the second switch to Background. The Mac froze and the
+watchdog restarted it 10 minutes later, with the same panic and the same 14 kernel frames as the two freezes
+seen in normal use. That is one full run, so how often it reproduces is not known.
 
-## What was seen
+| Time | Event |
+|---|---|
+| 23:53:31 | Test started (8 workers, 300 idle processes) |
+| 23:53:35.155 | Terminal's role set to Background, first time |
+| 23:53:41.085 | Terminal's role set to Background, second time |
+| 23:53:51 | Test reports a `fork` worker with no progress for 10 seconds |
+| 00:03:22 | Watchdog panic. `spinner`, just forked by that worker, is caught mid-exec |
+
+An earlier version (339,696 launches, 100 switches to Background, 16 workers, few other processes) ran for 10
+minutes without a stuck launch. This version launches programs several times faster and adds the idle processes.
+
+## What was seen in normal use
 
 Mac mini (M5 Pro, 64 GB), macOS 27.2.1 (26B131), Darwin 27.2.0, xnu-13432.41.4~25, kernel UUID
 `6569A121-C345-3BEC-9F67-AAF0F88B8DEB`. Two freezes on 2026-12-28, about an hour apart. Terminal was
